@@ -1,0 +1,9 @@
+# 休元外贸 LTC 系统 · 依赖（Windows / Linux 通用）
+# 只装导出与解析需要的包，主程序本身零依赖。
+openpyxl>=3.1
+python-docx>=1.1
+reportlab>=4.0
+PyMuPDF>=1.23
+
+# 可选：图片 OCR（不装也能跑，OCR 会自动跳过）
+# rapidocr-onnxruntime>=1.3

@@ -1,0 +1,37 @@
+[Unit]
+Description=XiuYuan LTC System (休元外贸 LTC 系统)
+Documentation=file:/opt/xiuyuan-ltc/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ltc
+Group=ltc
+WorkingDirectory=/opt/xiuyuan-ltc
+
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+Environment=LTC_PORT=8911
+# 换字体时改这里（默认自动找 Noto / WQY，找不到用内置 STSong）
+#Environment=LTC_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+# 周报模板换位置时改这里（默认用程序目录下的 外贸部周报_模板.xlsx）
+#Environment=LTC_WK_TPL=/opt/xiuyuan-ltc/外贸部周报_模板.xlsx
+
+ExecStart=/usr/bin/python3 -X utf8 -W ignore ltc_server.py --no-open
+
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=10
+
+# 只允许写自己的工作目录（数据、附件、备份都在里面）
+ReadWritePaths=/opt/xiuyuan-ltc
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
