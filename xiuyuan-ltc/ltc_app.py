@@ -2064,6 +2064,24 @@ def att_dir(tbl, rid):
         os.makedirs(d)
     return d
 
+def att_abs(p):
+    """把库里存的附件路径解析成当前机器上的真实路径（兼容旧版绝对路径 / 跨系统迁移）"""
+    p = (p or '').strip()
+    if not p:
+        return ''
+    p2 = p.replace('\\', '/')
+    if os.path.isabs(p2) and os.path.exists(p2):
+        return p2
+    q = os.path.join(BASE, *[x for x in p2.split('/') if x])
+    if os.path.exists(q):
+        return q
+    bn = os.path.basename(p2)
+    if bn:
+        for root, _dns, fns in os.walk(FILES):
+            if bn in fns:
+                return os.path.join(root, bn)
+    return ''
+
 def att_save(c, tbl, rid, name, raw, mime, user):
     d = att_dir(tbl, rid)
     cur = c.execute('INSERT INTO attachments(tbl,rid,name,size,mime,path,user,created) VALUES(?,?,?,?,?,?,?,?)',
@@ -2071,7 +2089,9 @@ def att_save(c, tbl, rid, name, raw, mime, user):
     aid = cur.lastrowid
     safe = re.sub(r'[\\/:*?"<>|\r\n]+', '_', name)[-120:] or 'file'
     fp = os.path.join(d, '%d__%s' % (aid, safe))
-    c.execute('UPDATE attachments SET path=? WHERE id=?', (fp, aid))
+    # 统一存「相对路径 + 正斜杠」：换机器 / Windows↔Linux 迁移都不会失效
+    rel = 'files/%s_%d/%d__%s' % (tbl, int(rid), aid, safe)
+    c.execute('UPDATE attachments SET path=? WHERE id=?', (rel, aid))
     with open(fp, 'wb') as f:
         f.write(raw)
     return aid, fp
@@ -2883,7 +2903,7 @@ class H(BaseHTTPRequestHandler):
             if not _row:
                 return self._json({'error': 'not found'}, 404)
             _row = row2dict(_row)
-            _fp = _row.get('path') or ''
+            _fp = att_abs(_row.get('path') or '')
             if not _fp or not os.path.exists(_fp):
                 return self._json({'error': '文件已不在本机磁盘上'}, 404)
             with open(_fp, 'rb') as _f:
@@ -3759,8 +3779,9 @@ class H(BaseHTTPRequestHandler):
                 if _row:
                     _row = row2dict(_row)
                     try:
-                        if _row.get('path') and os.path.exists(_row['path']):
-                            os.remove(_row['path'])
+                        _fp_del = att_abs(_row.get('path') or '')
+                        if _fp_del and os.path.exists(_fp_del):
+                            os.remove(_fp_del)
                     except Exception:
                         pass
                     _c.execute('DELETE FROM attachments WHERE id=?', (_aid,))

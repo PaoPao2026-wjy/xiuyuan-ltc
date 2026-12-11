@@ -288,7 +288,7 @@ EMAIL_RE = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}')
 WEB_RE   = re.compile(r'(?:https?://)?(?:www\.)?[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.(?:com|cn|uz|kz|tm|kg|tj|az|ru|tr|net|org|io|co|ae|sa|qa|kw|om|bh|de|uk|fr|it|es|nl|pl|jp|kr|in|pk|vn|id|my|th|ph|eg|za|ke|ng|br|mx|au|nz)\b(?:/[^\s]*)?', re.I)
 
 LABELS = {
-    'company': ['公司名称','公司名','客户公司','企业名称','单位名称','company','company name'],
+    'company': ['公司名称','公司名','客户公司','企业名称','单位名称','公司','企业','company','company name'],
     'contact': ['联系人','姓名','对接人','contact','name'],
     'title':   ['职位','职务','岗位','title','position'],
     'phone':   ['手机','电话','联系电话','联系方式','tel','phone','mobile','mob','cell'],
@@ -320,6 +320,56 @@ def _strip_label_prefix(s):
                r'company|address|addr)\s*[:：]\s*', '', s, flags=re.I)
     return s.strip()
 
+_CUT_RX = None
+def _cut_at_next_label(v):
+    """一行里挤了两项时（如「乌兹别克斯坦 城市：塔什干」），在下一个标签前截断"""
+    global _CUT_RX
+    if not v:
+        return v
+    if _CUT_RX is None:
+        keys = sorted({k for ks in LABELS.values() for k in ks if len(k) >= 2}, key=len, reverse=True)
+        _CUT_RX = [(k, re.compile(r'\s{0,3}' + r'\s*'.join(re.escape(c) for c in k) + r'\s*[:：]', re.I))
+                   for k in keys]
+    cut = None
+    for _k, rx in _CUT_RX:
+        m = rx.search(v)
+        if m and m.start() > 0 and (cut is None or m.start() < cut):
+            cut = m.start()
+    if cut:
+        v = v[:cut]
+    return v.strip(' -—/|、,;，；')
+
+def _pairs_in_line(ln):
+    """把「国家：乌兹别克斯坦  城市：塔什干」拆成 [('country',...),('city',...)]；不是多标签行就返回 None"""
+    if not ln:
+        return None
+    pos = []
+    for field, keys in LABELS.items():
+        for k in keys:
+            if len(_norm(k)) < 2:
+                continue
+            rx = re.compile(r'(?:^|\s{0,4})' + r'\s*'.join(re.escape(c) for c in k) + r'\s*[:：]', re.I)
+            for m in rx.finditer(ln):
+                pos.append((m.start(), m.end(), field, len(_norm(k))))
+    if len(pos) < 2:
+        return None
+    pos.sort()
+    # 去掉同一位置重复命中，保留最长标签
+    keep = []
+    for p in pos:
+        if keep and p[0] == keep[-1][0]:
+            if p[3] > keep[-1][3]:
+                keep[-1] = p
+            continue
+        keep.append(p)
+    if len(keep) < 2:
+        return None
+    out = []
+    for i, (st, en, field, _kl) in enumerate(keep):
+        end = keep[i + 1][0] if i + 1 < len(keep) else len(ln)
+        out.append((field, ln[en:end].strip(' ,;，；|/-')))
+    return out
+
 def extract_from_text(text, is_image=False):
     """从任意文本里抠字段。返回 (dict, rest)"""
     if not text: return {}, []
@@ -331,6 +381,22 @@ def extract_from_text(text, is_image=False):
     # ---- A. 标签行 ----
     for i, ln in enumerate(lines):
         low = _norm(ln)
+        # A0. 一行里有多组「标签：值」→ 一次全拆开（「国家：XX  城市：YY」这种）
+        _pairs = _pairs_in_line(ln)
+        if _pairs:
+            _filled = False
+            for _f, _raw in _pairs:
+                if _f in got:
+                    continue
+                _v = clean_val(_strip_label_prefix(_raw))
+                if _v and len(_v) <= 120:
+                    _v = _tidy(_f, _v)
+                    if _v:
+                        got[_f] = _v
+                        _filled = True
+            if _filled:
+                used.add(i)
+                continue
         for field, keys in LABELS.items():
             if field in got: continue
             for k in keys:
@@ -339,7 +405,9 @@ def extract_from_text(text, is_image=False):
                 pat = r'\s*'.join(re.escape(ch) for ch in k)
                 m = re.match(r'^\s*' + pat + r'\s*[:：.。\-—]?\s*(.*)$', ln, re.I)
                 if m and _norm(ln).startswith(kn):
-                    val = clean_val(_strip_label_prefix(m.group(1)))
+                    val = clean_val(_cut_at_next_label(_strip_label_prefix(m.group(1))))
+                    if field == 'company' and re.match(r'^(地址|城市|国家|电话|手机|邮箱|网址|联系人)', val or ''):
+                        val = ''
                     if not val and i+1 < len(lines):
                         nxt = lines[i+1]
                         if not any(_norm(nxt).startswith(kk) for kk in ALL_LABEL_NORMS):

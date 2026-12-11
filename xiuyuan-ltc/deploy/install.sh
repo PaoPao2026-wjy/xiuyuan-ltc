@@ -27,3 +27,23 @@ systemctl --no-pager status ltc | head -20
 
 echo
 echo "下一步：改 deploy/nginx-ltc.conf 的域名与证书 → cp 到 /etc/nginx/conf.d/ltc.conf → nginx -t && systemctl reload nginx"
+
+echo
+echo "===== 自检（装完必须全 OK）====="
+.venv/bin/python - <<'PYEOF'
+import sys
+print("Python:", sys.executable)
+ok = True
+for m in ("openpyxl", "docx", "reportlab", "fitz", "rapidocr_onnxruntime", "onnxruntime"):
+    try:
+        __import__(m); print("  [OK]", m)
+    except Exception as e:
+        ok = False; print("  [NG]", m, "->", e)
+try:
+    import ltc_parse
+    print("  [OK] OCR 可用" if ltc_parse.ocr_engine_ok() else "  [NG] OCR 不可用")
+except Exception as e:
+    ok = False; print("  [NG] ltc_parse:", e)
+sys.exit(0 if ok else 3)
+PYEOF
+echo "自检退出码：$?（0 = 全部通过）"

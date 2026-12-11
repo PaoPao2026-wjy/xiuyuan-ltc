@@ -2,7 +2,7 @@
 """休元外贸 LTC 换机体检（双击 体检.bat 即可）
 逐项确认：依赖 / 文件 / 服务 / 每人登录 / 周报读取 / 周报导出
 """
-import os, sys, json, sqlite3, socket, urllib.request, urllib.error
+import os, sys, json, sqlite3, socket, urllib.request, urllib.error, datetime
 from urllib.parse import quote
 
 os.environ['NO_PROXY'] = '127.0.0.1,localhost'
@@ -46,6 +46,12 @@ print('=' * 58)
 
 print('\n一、运行环境')
 say('OK' if sys.version_info >= (3, 8) else 'NG', 'Python %s' % sys.version.split()[0])
+say('--', '解释器路径：%s' % sys.executable)
+_now = datetime.datetime.now().astimezone()
+_oktz = _now.utcoffset() == datetime.timedelta(hours=8)
+say('OK' if _oktz else 'NG',
+    '系统时间 %s（%s）%s' % (_now.strftime('%Y-%m-%d %H:%M:%S'), _now.strftime('%z'),
+                        '' if _oktz else '  ← 不是北京时间，系统里记录的时间会差 8 小时'))
 try:
     import openpyxl
     say('OK', 'openpyxl %s（周报导出用）' % openpyxl.__version__)
@@ -54,7 +60,13 @@ except Exception:
 
 try:
     import rapidocr_onnxruntime  # noqa: F401
-    say('OK', 'OCR 引擎就绪（图片 / 扫描件可识别）')
+    say('OK', 'OCR 引擎已装（图片 / 扫描件可识别）')
+    try:
+        import ltc_parse
+        say('OK' if ltc_parse.ocr_engine_ok() else 'NG',
+            'OCR 引擎可用性自测：%s' % ('可用' if ltc_parse.ocr_engine_ok() else '不可用'))
+    except Exception as _e:
+        say('NG', 'ltc_parse 导入失败：%s' % _e)
 except Exception:
     say('NG', '缺 OCR 引擎 —— 客户资料图片无法识别。命令：pip install -r requirements.txt')
 
