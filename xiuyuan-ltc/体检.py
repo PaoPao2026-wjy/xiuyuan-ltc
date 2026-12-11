@@ -52,6 +52,12 @@ try:
 except Exception:
     say('NG', '缺 openpyxl —— 周报导出会失败。命令：pip install openpyxl')
 
+try:
+    import rapidocr_onnxruntime  # noqa: F401
+    say('OK', 'OCR 引擎就绪（图片 / 扫描件可识别）')
+except Exception:
+    say('NG', '缺 OCR 引擎 —— 客户资料图片无法识别。命令：pip install -r requirements.txt')
+
 print('\n二、关键文件')
 for f, must in (('ltc_app.py', 1), ('ltc_ui.html', 1), ('ltc.db', 1),
                 ('外贸部周报_模板.xlsx', 0), ('ltc_server.py', 1)):

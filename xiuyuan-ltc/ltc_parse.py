@@ -493,6 +493,21 @@ def extract_from_text(text, is_image=False):
     return got, rest
 
 # ============ 统一入口 ============
+OCR_INSTALL_HINT = ('服务器未启用 OCR 引擎，图片/扫描件无法识别。'
+                    '管理员请在服务器执行：cd /opt/xiuyuan-ltc && '
+                    '.venv/bin/pip install -r requirements.txt && systemctl restart ltc')
+
+def ocr_engine_ok():
+    """当前进程是否具备图片 OCR 能力（Linux 用 rapidocr，Windows 另有 winsdk 兜底）"""
+    eng = _get_rapid()
+    if eng[0] == 'rapid':
+        return True
+    try:
+        from winsdk.windows.media.ocr import OcrEngine  # noqa: F401
+        return True
+    except Exception:
+        return False
+
 def parse_any(path):
     ext = os.path.splitext(path)[1].lower()
     try:
@@ -523,6 +538,16 @@ def parse_any(path):
             raise RuntimeError('不支持的文件类型：' + ext)
 
         text = r.get('raw_text', '') or ''
+
+        # 图片 / 扫描件识别为空：区分「服务器没装引擎」和「图里确实没字」，不静默失败
+        if not text.strip() and r.get('kind') in ('image', 'pdf'):
+            if not ocr_engine_ok():
+                return {'kind': 'error', 'error': OCR_INSTALL_HINT, 'ocr_missing': True}
+            if r.get('kind') == 'image':
+                return {'kind': 'error',
+                        'error': '图片里没识别到文字，换一张更清晰、正面正着拍的照片再试'}
+            return {'kind': 'error',
+                    'error': '这份 PDF 里没有可提取的文字（扫描件），也没识别到内容，换清晰些的文件再试'}
         # 产品资料闸门
         if looks_like_product_doc(text):
             r['is_product_doc'] = True
